@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Risk Score Bubbles</title>
+  <style>
+    html, body { margin:0; height:100%; background:#0a0f18; font-family: sans-serif; }
+    #hud {
+      position: fixed; top: 12px; left: 12px; color: #9fd3ff; font-size: 14px;
+      background: rgba(10,15,24,0.7); padding: 8px 10px; border-radius: 8px;
+      border: 1px solid #16314a;
+    }
+    canvas { display:block; }
+  </style>
+</head>
+<body>
+  <div id="hud">Risk bubbles — bigger = higher score</div>
+  <canvas id="c"></canvas>
+
+  <script>
+    const API_URL = "/api/risky-hosts?limit=50";
+    const REFRESH_MS = 20000;
+
+    const canvas = document.getElementById('c');
+    const ctx = canvas.getContext('2d');
+    let W, H;
+    let bubbles = [];
+
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    window.addEventListener('resize', resize);
+    resize();
+
+    // Smooth radius mapping for large score ranges
+    function radiusFromScore(score, minR=16, maxR=90, maxScore=1000) {
+      score = Math.max(0, Math.min(maxScore, score));
+      return minR + (maxR - minR) * (score / maxScore);
+    }
+
+    async function fetchData() {
+      try {
+        const res = await fetch(API_URL);
+        const json = await res.json();
+        if (Array.isArray(json.items)) makeBubbles(json.items);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    function makeBubbles(items) {
+    const cx = W / 2, cy = H / 2;
+    const maxRadius = Math.min(W, H) / 2 - 50; // keep inside viewport
+    const angleStep = (Math.PI * 2) / items.length;
+    bubbles = items.map((it, i) => {
+        // spiral layout
+        const spiralRadius = maxRadius * (i / items.length);
+        const angle = i * angleStep + Math.random() * 0.3; // slight random offset
+        const x = cx + spiralRadius * Math.cos(angle);
+        const y = cy + spiralRadius * Math.sin(angle);
+
+        return {
+            x, y,
+            targetR: radiusFromScore(it.score),
+            r: 0,               // start small for animation
+            label: it.label,
+            score: it.score,
+            vx: (Math.random() - 0.5) * 0.3, // slower movement
+            vy: (Math.random() - 0.5) * 0.3
+        };
+    });
+}
+
+    function drawBubble(b) {
+      // Smooth radius animation
+      b.r += (b.targetR - b.r) * 0.05;
+
+      ctx.beginPath();
+      ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(120,220,255,0.7)";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      ctx.fillStyle = "#bfe8ff";
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`${b.label} (${Math.round(b.score)})`, b.x, b.y);
+    }
+
+    function tick() {
+      ctx.clearRect(0, 0, W, H);
+      for (const b of bubbles) {
+        b.x += b.vx; b.y += b.vy;
+        if (b.x < b.r || b.x > W - b.r) b.vx *= -1;
+        if (b.y < b.r || b.y > H - b.r) b.vy *= -1;
+        drawBubble(b);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    fetchData();
+    setInterval(fetchData, REFRESH_MS);
+    tick();
+  </script>
+</body>
+</html>
